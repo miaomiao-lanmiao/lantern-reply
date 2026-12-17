@@ -1,5 +1,11 @@
 # 灯塔回信 · Lantern Reply
 
+
+
+https://github.com/user-attachments/assets/86c16332-eb0c-4c78-bdaa-ac5d70939dd7
+
+
+
 夜里，一艘小船需要灯塔的回应。转动三面镜子，把船上的光送回岸边。
 
 **[观看 18 秒玩法视频](./harbor.mp4)**　·　[直接下载 MP4](https://github.com/miaomiao-lanmiao/lantern-reply/raw/refs/heads/main/harbor.mp4)　·　[中文 SRT](./harbor.srt)　·　[English SRT](./harbor-en.srt)
