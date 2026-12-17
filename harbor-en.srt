@@ -1,0 +1,23 @@
+﻿1
+00:00:00,000 --> 00:00:03,530
+Three mirrors. One lighthouse.
+
+2
+00:00:03,600 --> 00:00:06,520
+Tap once to turn the beam.
+
+3
+00:00:06,620 --> 00:00:09,060
+Turn it left.
+
+4
+00:00:09,200 --> 00:00:11,610
+Which way for the last mirror?
+
+5
+00:00:11,780 --> 00:00:14,220
+Up!
+
+6
+00:00:14,400 --> 00:00:17,730
+Look! A signal from the lighthouse.

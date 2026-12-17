@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1,viewport-fit=cover">
+<title>灯塔回信 · Lantern Reply</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 31%,#154461,#06101c 62%);color:#ffefc7;font-family:"Microsoft YaHei",sans-serif}
+main{width:min(100vw,56.25dvh);position:relative;aspect-ratio:9/16;container-type:inline-size;overflow:hidden;box-shadow:0 0 110px #0009}
+canvas{width:100%;height:100%;display:block}
+button{position:absolute;border:0;background:transparent;cursor:pointer;border-radius:50%;transform:translate(-50%,-50%);color:#def9ef;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.mirror{width:22%;aspect-ratio:1}button:focus-visible{outline:2px dashed #ffdc90;outline-offset:3px}
+.control{border-radius:3cqw;top:94.5%;padding:2cqw 3cqw;border:1px solid #75a9b54f;white-space:nowrap;font:600 3.4cqw "Microsoft YaHei",sans-serif;letter-spacing:.16em;background:#07192888}
+.control:hover{background:#143f52}#reset{left:21%}#sound{left:79%}#hint{left:50%}#readout{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+</style>
+<main aria-label="灯塔回信，转动镜面让小船的光抵达灯塔">
+<canvas width="1080" height="1920" aria-hidden="true"></canvas>
+<button class="mirror" aria-label="转动右下镜面，快捷键 1" style="left:74.444%;top:74.22%"></button>
+<button class="mirror" aria-label="转动右上镜面，快捷键 2" style="left:74.444%;top:50%"></button>
+<button class="mirror" aria-label="转动左上镜面，快捷键 3" style="left:25%;top:50%"></button>
+<button class="control" id="reset">重来</button><button class="control" id="sound">音效 开</button><button class="control" id="hint">提示</button>
+<div aria-live="polite" id="readout"></div>
+</main>
+<script>
+const C=document.querySelector('canvas'),g=C.getContext('2d',{alpha:false}),PI=Math.PI;
+const qs=s=>document.querySelector(s), ink='#061826', lemon='#ffe39a', milky='#fff4d4', sky='#76e2d4', aqua='#30d8d5';
+const sin=Math.sin,cos=Math.cos,clip=x=>Math.max(0,Math.min(1,x)),ease=x=>1-(1-clip(x))**3;
+function random(seed){let a=seed*131+403;return ()=>((a=(Math.imul(a,1664525)+1013904223)>>>0)/4294967296)}
+function rect(x,y,w,h,c,r=0){g.fillStyle=c;g.beginPath();g.roundRect(x,y,w,h,r);g.fill()}
+function circle(x,y,r,c){g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,PI*2);g.fill()}
+function ellipse(x,y,u,v,c){g.fillStyle=c;g.beginPath();g.ellipse(x,y,u,v,0,0,PI*2);g.fill()}
+function ray(x,y,X,Y,c,w=2){g.lineWidth=w;g.strokeStyle=c;g.lineCap='round';g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke()}
+function ring(x,y,r,c,w=2,a=0,b=PI*2){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.arc(x,y,r,a,b);g.stroke()}
+function poly(points,c){g.beginPath();g.moveTo(...points[0]);for(let p of points.slice(1))g.lineTo(...p);g.closePath();g.fillStyle=c;g.fill()}
+function glow(x,y,r,c){let h=g.createRadialGradient(x,y,0,x,y,r);h.addColorStop(0,c);h.addColorStop(1,c.slice(0,7)+'00');circle(x,y,r,h)}
+function text(s,x,y,size,c=milky,weight=600,type='"Microsoft YaHei"'){g.font=weight+' '+size+'px '+type+', sans-serif';g.fillStyle=c;g.textAlign='center';g.textBaseline='middle';g.fillText(s,x,y)}
+function star(x,y,r,c=lemon){poly([[x,y-r],[x+.17*r,y-r*.16],[x+r*.71,y],[x+.15*r,y+.17*r],[x,y+r],[x-.14*r,y+.17*r],[x-r*.71,y],[x-.17*r,y-.16*r]],c)}
+function grad(top,bottom,stops){let f=g.createLinearGradient(0,top,0,bottom);stops.forEach(([v,c])=>f.addColorStop(v,c));return f}
+const mirrors=[{x:536,y:950,goal:0},{x:536,y:640,goal:1},{x:180,y:640,goal:1}];
+let now=0,live=0,win=false,wonAt=0,moves=0,started=0,ask=-1,activeSound=true,audio=null,lightTo=0;
+function ping(note,delay=0){
+ if(!activeSound||!window.AudioContext)return;
+ try{audio??=new AudioContext();audio.resume();const ac=audio, t=ac.currentTime+delay;
+ for(let [k,a] of [[1,.078],[2.004,.027],[3,.008]]){
+ let osc=ac.createOscillator(),amp=ac.createGain();osc.frequency.value=note*k;osc.connect(amp);amp.connect(ac.destination);
+ amp.gain.setValueAtTime(.0001,t);amp.gain.exponentialRampToValueAtTime(a,t+.006);amp.gain.exponentialRampToValueAtTime(.0001,t+.95/k);
+ osc.start(t);osc.stop(t+1.05/k)}
+ }catch{}
+}
+function reset(){
+ mirrors.forEach(m=>{m.bit=1-m.goal;m.when=-1;m.from=0});live=0;win=false;moves=0;ask=-1;started=now;lightTo=0;report();
+}
+function report(){
+ qs('#readout').textContent=win?'灯塔已点亮，转动 '+moves+' 次。':('已连通 '+live+' 面镜子，可用 1、2、3 键转动。');
+ document.querySelectorAll('.mirror').forEach((el,i)=>{el.setAttribute('aria-pressed',String(mirrors[i].bit===1));el.disabled=win})
+}
+function turn(i){
+ if(win)return;
+ const m=mirrors[i];m.from=angle(m);m.bit^=1;m.when=now;moves++;ask=-1;
+ live=0;while(live<3&&mirrors[live].bit===mirrors[live].goal)live++;
+ lightTo=now+.35;ping([392,493.88,587.33][i]);
+ if(live===3){win=true;wonAt=now+.38;[659,784,988,1175].forEach((n,j)=>ping(n,j*.115+.35))}
+ report()
+}
+function angle(m){let k=(m.bit?1:-1)*PI*.25;return m.when<0?k:m.from+(k-m.from)*ease((now-m.when)/.31)}
+document.querySelectorAll('.mirror').forEach((btn,i)=>btn.addEventListener('click',()=>turn(i)));
+qs('#reset').onclick=()=>{reset();ping(350)};
+qs('#hint').onclick=()=>{if(win)return;ask=live;ping(550);qs('#readout').textContent='试着转动编号 '+(live+1)+' 的镜面。'};
+qs('#sound').onclick=()=>{activeSound=!activeSound;qs('#sound').textContent='音效 '+(activeSound?'开':'关');if(activeSound)ping(440)};
+addEventListener('keydown',e=>{if(!e.repeat&&['1','2','3'].includes(e.key))turn(Number(e.key)-1);if(e.key==='r'&&!e.ctrlKey&&!e.metaKey)reset()});
+function skyScene(t,lit){
+ rect(0,0,720,1280,grad(0,1280,[[0,'#07172f'],[.20,'#104969'],[.317,'#de9375'],[.335,'#376681'],[.42,'#114b63'],[.74,'#08334b'],[1,'#051827']]));
+ let rnd=random(17);for(let i=0;i<144;i++){
+ let x=rnd()*720,y=9+rnd()*367;g.globalAlpha=.3+.26*sin(i+t*1.4)+rnd()*.37;
+ if(i%14===0)star(x,y,rnd()*7+3,'#ffefba');else circle(x,y,.41+rnd()*1.5,'#9edcde')
+ }g.globalAlpha=1;
+ let mx=535+3*sin(t*.17),my=292;
+ glow(mx,my,170,'#ffc4704c');circle(mx,my,57,grad(237,347,[[0,'#fff7d3'],[1,'#ffc875']]));circle(mx-12,my-7,52,'#21526c');
+ for(let j=0;j<12;j++){let x=((rnd()*850+t*(5+j*.33))%910)-95,y=285+rnd()*103;g.globalAlpha=.14+rnd()*.14;ellipse(x,y,80*rnd()+30,2+rnd()*5,'#c8d7bb');ellipse(x+32,y-5,54*rnd()+22,7,'#b9c7bd')}
+ g.globalAlpha=1;
+ for(let j=0;j<3;j++){
+ let pts=[[-2,435]],a=0;
+ for(let x=-2;x<=734;x+=12){a+=rnd()*.3;pts.push([x,382+14*j+16*sin(x*.015+a+j*3)+17*sin(x*.009+j)+rnd()*6])}
+ pts.push([734,435]);poly(pts,['#405669','#2a4861','#153851'][j])
+ }
+ for(let j=0;j<30;j++){
+ let x=rnd()*735,y=417+rnd()*14;
+ rect(x,y,21,440-y,'#0e3147');if(j%3===1){circle(x+2,y+3,2,'#ffc986');glow(x+2,y+3,7,'#ffad5166')}
+ }
+ ray(0,436,720,436,'#5dd7c728',2);
+ for(let n=0;n<335;n++){
+  const f=rnd(),y=437+f*f*694,x=rnd()*765-15+sin(t*.49+n*.92)*(4+f*14),w=4+f*(14+41*rnd());
+  let m= Math.max(0,1-Math.abs(x-mx)/(25+f*48)),q=Math.max(0,1-Math.abs(x-180)/(66+f*55));
+  g.globalAlpha=(.21+.14*sin(t*1.4+n*.64))*(.72-f*.28);
+  ray(x-w*.55,y,x+w*.46,y+1,(n%7? '#66c4ca':'#b2e3e1'),.85+f*1.9);
+  if(m+lit*q>.02){g.globalAlpha=.12+(.21+.18*sin(t*1.6+n))*Math.min(1,m+lit*q);
+   ray(x-w*.4,y,x+w*.95,y+.5,'#ffd998',1.4+f*3)}
+ }g.globalAlpha=1;
+ for(let j=0;j<9;j++){
+ let y=501+j*66,ph=sin(t*.53+j);
+ g.strokeStyle='#7aefdf15';g.lineWidth=2;g.beginPath();g.moveTo(-3,y);for(let i=0;i<=740;i+=8)g.lineTo(i,y+ph*6+sin(i/65+j)*6);g.stroke()}
+ let ax=354+Math.sin(t*.11)*58;
+ for(let i=0;i<3;i++){
+ let x=ax+i*36,y=269+sin(i*.89)*23+4*sin(t*.8),k=3+2.3*sin(t*3+i);
+ ray(x-8,y-k,x,y,'#081f35',1.9);ray(x,y,x+8,y-k,'#081f35',1.9)}
+ if(lit>0){
+ g.save();g.translate(180,290);g.rotate(.10+sin((t-wonAt)*1.53)*.23);g.globalAlpha=lit;
+ let cone=g.createLinearGradient(0,0,554,0);cone.addColorStop(0,'#ffdf8da8');cone.addColorStop(1,'#fff6b50b');
+ poly([[0,-9],[600,-115],[600,120],[0,9]],cone);g.restore()
+ }
+}
+function tower(t,lit){
+ g.save();g.translate(180,290);
+ poly([[-169,155],[-111,131],[-96,112],[-59,98],[28,95],[68,111],[113,119],[162,154]],'#102f42');
+ poly([[-154,148],[-94,119],[-58,121],[-22,111],[32,109],[65,118],[119,131],[138,146]],'#194657');
+ poly([[-73,111],[-51,88],[-16,93],[20,86],[72,113]],'#385053');
+ for(let k=0;k<3;k++){
+ const x=-90-k*20,y=120+k*5;
+ poly([[x-18,y],[x,y-56+k*8],[x+18,y]],'#0b2c38');poly([[x-15,y-13],[x,y-70+k*8],[x+14,y-13]],'#123841')}
+ rect(30,84,51,33,'#ebc09e');poly([[20,86],[38,69],[73,69],[94,86]],'#703b43');rect(48,91,14,18,'#704141');rect(67,90,8,10,'#ffdb93');
+ poly([[-37,117],[-20,19],[20,19],[37,117]],'#fae5bb');
+ poly([[6,19],[20,19],[37,117],[17,117]],'#ba9984');
+ poly([[-27,59],[-23,36],[22,36],[27,59]],'#d44d3e');
+ poly([[-33,93],[-30,73],[30,73],[33,93]],'#bc443c');
+ rrTower(-9,91,18,26,9,'#123244');rect(-4,95,6,8,'#f6be7b');
+ rect(-33,20,66,8,ink,3);rect(-24,-23,48,42,'#192f3b',3);
+ rect(-18,-16,36,32,lit>.1?lemon:'#315969',2);
+ rect(-32,-23,64,7,ink);poly([[-31,-23],[0,-45],[31,-23]],'#ca503e');
+ ray(0,-45,0,-66,'#d6b181',2);circle(0,-67,3,'#ffe6a6');
+ poly([[1,-64],[24,-61+4*sin(t*3)],[1,-54]],'#ea614a');
+ for(let j=-1;j<=1;j++)ray(j*12,-16,j*12,15,'#526779',1.4);
+ circle(0,0,8,lit>.1?'#fffbc4':sky);
+ if(lit<=.1){g.save();g.globalAlpha=.4+.32*sin(t*2);ring(0,0,29+4*sin(t*2),sky,2);g.restore()}
+ else{glow(0,0,111,'#ffcc65c0');star(0,0,24,'#fffce1')}
+ g.restore();
+}
+function rrTower(x,y,w,h,r,c){rect(x,y,w,h,c,r)}
+function skiff(t){
+ g.save();g.translate(107,950+2*sin(t*2));g.rotate(.026*sin(t*1.34));
+ ellipse(3,39,73,12,'#041723a1');glow(1,-5,79,'#e5b86255');
+ poly([[-65,4],[66,4],[43,32],[-42,32]],'#082236');
+ poly([[-60,10],[60,10],[53,17],[-56,17]],'#f07549');rect(-63,2,128,6,'#edc999',3);
+ ray(-16,-70,-16,6,'#d8b690',4);poly([[-11,-65],[-11,-12],[27,-12]],'#f7e3be');
+ poly([[-23,-50],[-23,-11],[-46,-11]],'#b1d6cb');
+ rect(23,-15,22,20,'#593a2a',4);circle(36,0,10,'#ffeda3');glow(37,0,44,'#ffb237b6');star(36,0,17,'#fff5b2');g.restore()
+}
+function segment(x,y,xx,yy,t,power){
+ let l=Math.hypot(xx-x,yy-y),v=(t*180)%95;
+ g.save();g.globalAlpha=power;
+ ray(x,y,xx,yy,'#ffbe2318',27);ray(x,y,xx,yy,'#ffdb5f55',11);ray(x,y,xx,yy,'#fff4ac',3.8);
+ for(let a=v;a<l;a+=95){
+  let ax=x+(xx-x)*a/l,ay=y+(yy-y)*a/l;glow(ax,ay,16,'#ffcb6388');circle(ax,ay,3.7,'#ffffda')}
+ g.restore()
+}
+function path(t){
+ let points=[[146,950],[536,950],[536,640],[180,640],[180,290]];
+ for(let i=0;i<=live;i++){
+  let p=points[i],q=points[i+1];segment(...p,...q,t,i>0?ease((now-lightTo+.32)/.3):1)
+ }
+ if(!win){let x=mirrors[live].x,y=mirrors[live].y;
+  const [dx,dy]=[[0,139],[156,0],[0,151]][live];
+  segment(x,y,x+dx,y+dy,t,.5);glow(x+dx,y+dy,25,'#f272497e')
+ }
+}
+function mirror(m,i,t){
+ const active=i<=live,col=active?lemon:'#81cfc9';
+ g.save();g.translate(m.x,m.y)
+ ellipse(0,13,79,72,'#061a2788')
+ circle(0,0,72,ink);circle(0,0,65,'#1b4859');ring(0,0,69,'#347586',2)
+ ring(0,0,60,col,2.4);ring(0,0,55,'#17394f',4)
+ if((i===live&&t-started<6)||ask===i){let z=(t*1.03)%1;g.save();g.globalAlpha=1-z;ring(0,0,72+z*19,ask===i?'#fff4dd':lemon,2.4);g.restore()}
+ for(let j=0;j<12;j++){let a=j*PI/6;ray(cos(a)*63,sin(a)*63,cos(a)*66,sin(a)*66,col,1.2)}
+ g.rotate(angle(m))
+ rect(-49,-12,98,24,'#09283a',9);rect(-46,-9,92,19,active?'#f6b25a':'#459897',8);rect(-39,-9,78,11,'#fffce6',6)
+ circle(-43,0,6,'#163c4a');circle(43,0,6,'#163c4a')
+ g.restore()
+ text(String(i+1).padStart(2,'0'),m.x+(i===2?1:-1)*69,m.y-76,23,col,500,'Consolas')
+}
+function scene(t){
+ now=t;let lit=win?ease((t-wonAt)*2):0;
+ g.setTransform(1.5,0,0,1.5,0,0);skyScene(t,lit);tower(t,lit);path(t);skiff(t);
+ mirrors.forEach((v,i)=>mirror(v,i,t));
+ text('L A N T E R N    /    R E P L Y',360,64,19,sky,600,'Arial');
+ text('灯 塔 回 信',360,132,56,milky,700,'SimSun');
+ ray(188,194,322,194,'#fed6816b',1);ray(398,194,532,194,'#fed6816b',1);star(360,194,10);
+ if(lit>0){
+  g.save();g.globalAlpha=lit;
+  for(let j=0;j<26;j++){const a=PI*j*2/26,r=70+72*((t*.32+j*.059)%1);star(180+r*cos(a),290+r*sin(a),2+sin(t*4+j)*3+3,lemon)}
+  g.restore()
+ }
+ rect(0,1040,720,240,grad(1040,1280,[[0,'#05182600'],[.39,'#06192cbb'],[1,'#051726']]));
+ text(win?'收到回信，准备归航':(ask>=0?'试着转动 '+(ask+1)+' 号镜面':'轻触镜面，让光抵达灯塔'),360,1111,32,win?lemon:milky,650)
+ text('转动 '+moves+' 次    ·    '+live+' / 3',360,1157,21,sky,500)
+}
+function animate(stamp){scene(stamp/1000);requestAnimationFrame(animate)}
+reset();requestAnimationFrame(animate);
+</script></html>
